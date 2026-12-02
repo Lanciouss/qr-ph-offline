@@ -1,0 +1,91 @@
+const { createHash } = require("node:crypto");
+const { readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { buildSync } = require("esbuild");
+
+function read(path) {
+  return readFileSync(join(__dirname, path), "utf8").replace(/\r\n?/g, "\n");
+}
+
+function hash(text) {
+  return "'sha256-" + createHash("sha256").update(text).digest("base64") + "'";
+}
+
+const result = buildSync({
+  absWorkingDir: __dirname,
+  entryPoints: ["src/app.jsx"],
+  outdir: "dist",
+  platform: "browser",
+  format: "iife",
+  target: ["chrome120", "safari17"],
+  loader: { ".woff2": "dataurl", ".svg": "dataurl" },
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  jsx: "automatic",
+  bundle: true,
+  minify: true,
+  legalComments: "inline",
+  write: false,
+});
+const styles = result.outputFiles.find(file => file.path.endsWith(".css")).text;
+const app = result.outputFiles.find(file => file.path.endsWith(".js")).text;
+const installStyles = `
+(() => {
+  const css = ${JSON.stringify(styles)};
+  if ("adoptedStyleSheets" in document && typeof CSSStyleSheet.prototype.replaceSync === "function") {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } else {
+    const sheet = document.createElement("style");
+    sheet.textContent = css;
+    document.head.append(sheet);
+  }
+})();
+`;
+const notices = [
+  "Astryx, MIT license\n" + read("vendor/ASTRYX-LICENSE.txt"),
+  "React\n" + read("node_modules/react/LICENSE"),
+  "Urbanist, SIL Open Font License\n" + read("src/fonts/Urbanist-OFL.txt"),
+  "DM Sans, SIL Open Font License\n" + read("src/fonts/DM-Sans-OFL.txt"),
+  "QR Ph logo geometry: https://commons.wikimedia.org/wiki/File:QR_Ph_Logo.svg (CC0 1.0), recolored.",
+];
+const script = [
+  "/* qrcode-generator, MIT license, upstream commit 83b7e8fe3fddd3b0368dbafd6ce56995bd25e3c8",
+  read("vendor/qrcode.LICENSE.txt"),
+  "jsQR 1.4.0, Apache 2.0 license, upstream commit 8e6a036beafa7053dd44b1b76ac578d22b1b3311. Modified to return the sampled QR matrix.",
+  read("vendor/jsQR.LICENSE.txt"),
+  ...notices,
+  "*/",
+  installStyles,
+  read("vendor/qrcode.js"),
+  read("vendor/jsQR.js"),
+  app,
+].join("\n");
+if (/<\/(script|style)/i.test(script) || /<\/style/i.test(styles)) {
+  throw new Error("Bundled source contains an unexpected HTML closing tag.");
+}
+
+const policy = [
+  "default-src 'none'",
+  "script-src " + hash(script),
+  "style-src " + hash(styles),
+  "font-src data:",
+  "img-src blob: data:",
+  "connect-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
+
+const values = {
+  __CONTENT_POLICY__: policy,
+  __SCRIPT__: script,
+};
+const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__/g, key => values[key]);
+const destination = join(__dirname, "QR-Ph-Offline.html");
+const temporary = destination + "." + process.pid + ".tmp";
+try {
+  writeFileSync(temporary, html, "utf8");
+  renameSync(temporary, destination);
+} finally {
+  rmSync(temporary, { force: true });
+}
