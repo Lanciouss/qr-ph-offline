@@ -398,6 +398,14 @@ function App({ team }) {
     if (request.matrix && curtainStage.current.getClientRects().length) setCurtainsOpen(true);
   }, [request.matrix]);
 
+  useLayoutEffect(() => {
+    if (teamPayment) {
+      const amount = document.getElementById("preview-amount");
+      amount?.focus({ preventScroll: true });
+      curtainStage.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [teamPayment]);
+
   const changeImportOpen = useCallback(open => {
     if (!open) {
       importId.current++;
@@ -516,17 +524,18 @@ function App({ team }) {
     clearExportStatus();
     setTeamPayment({ ...result, matrix });
     setCurtainsOpen(true);
-    curtainStage.current.scrollIntoView({ block: "center" });
   }
 
   return (
     <PaymentTheme>
-      <div className="app">
+      <div className={team ? "app team-app" : "app"}>
         <AppHeader team={team} />
         <main className="workspace" ref={workspace}>
           <h1 className="visually-hidden">{team ? "QR Ph Team" : "QR Ph Offline"}</h1>
-          <section className="panel" id="preview-panel" aria-labelledby="preview-heading" hidden={activePanel !== "preview"}>
+          <section className={team ? "panel team-preview" : "panel"} id="preview-panel"
+            aria-labelledby="preview-heading" hidden={activePanel !== "preview"}>
             <h2 className="panel-title preview-title" id="preview-heading" tabIndex={-1}>Payment Card</h2>
+            {team && <TeamControls team={team} onIssue={showTeamPayment} />}
             <div className="card-stage">
               <div className="stage">
                 <div className="stand-shadow" aria-hidden="true" />
@@ -543,7 +552,7 @@ function App({ team }) {
                               onClick={() => document.getElementById("card-name")?.focus()} endContent={<Icon name="edit" />}>
                               <span id="preview-recipient">{payment.name}</span>
                             </Button>}
-                            <strong id="preview-amount" className="card-amount">{payment.amount}</strong>
+                            <strong id="preview-amount" className="card-amount" tabIndex={team ? -1 : undefined}>{payment.amount}</strong>
                             <div className="qr-reveal" key={request.payload}>
                               <QrImage matrix={payment.matrix} id="qr" label="Payment QR code" size={800} colors={qrColors} />
                               <span className="qr-trace" aria-hidden="true">
@@ -560,8 +569,7 @@ function App({ team }) {
                             {source && <p>QR preview unavailable</p>}
                           </div>
                         )}
-                        {team ? <button type="button" className="import-trigger"
-                          onClick={() => document.getElementById("team-recipient")?.focus()}>Choose recipient</button> :
+                        {!team &&
                           <button type="button" className="import-trigger" ref={importTrigger} aria-haspopup="dialog"
                             onClick={() => changeImportOpen(true)}>Import QR</button>}
                       </div>
@@ -583,7 +591,6 @@ function App({ team }) {
                 <Icon name="check" /> Amount in QR
               </p>}
             </div>
-            {team && <TeamControls team={team} onIssue={showTeamPayment} />}
             <p className="visually-hidden" role="status">{importAnnouncement}</p>
             {source && (
               <section className="payment-details" aria-labelledby="payment-details-heading">

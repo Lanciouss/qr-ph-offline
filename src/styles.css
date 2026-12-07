@@ -87,8 +87,13 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 }
 .team-account { max-width: 100%; margin-top: .5rem; overflow-wrap: anywhere; }
 .team-form { display: grid; gap: .65rem; }
+.team-form > * { min-width: 0; }
 .team-form h2 { font: 400 1.35rem var(--heading-font); color: var(--champagne); }
 .team-form .message:not(:empty) { margin-top: 0; }
+.team-preview .team-form.payment-details { margin-top: 0; }
+.team-preview .card-stage { margin-block-start: 1rem; }
+.team-preview .qr-options label.team-form { display: grid; }
+.team-preview input[type="file"] { max-width: 100%; }
 .team-select {
   width: 100%; min-height: 2.75rem; padding-inline: .7rem;
   border: 1px solid var(--line-emphasis); border-radius: .5rem;
@@ -100,6 +105,7 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
   padding: .65rem .85rem; border: 1px solid var(--line);
   border-radius: .75rem; background: var(--card-background); overflow-wrap: anywhere;
 }
+.team-history-row .history-detail :is(strong, time) { white-space: normal; }
 .panel-title {
   color: var(--champagne); font: 330 clamp(33px, 8vw, 49px)/1.03 var(--heading-font);
   letter-spacing: -.044em; outline: none; text-align: center;
@@ -464,6 +470,30 @@ canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 1; }
 @media (max-width: 480px) {
   .app :is(input:not([type="file"]), textarea), .import-dialog :is(input, textarea) { font-size: 16px; }
   .display-actions button { min-height: 44px; }
+  .team-select { font-size: 1rem; }
+}
+@media (min-width: 54rem) {
+  .team-app { max-width: 75rem; }
+  .team-app .app-header {
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: end;
+    padding-inline: clamp(1rem, 5vw, 3rem);
+    border-bottom: 1px solid var(--line);
+  }
+  .team-app .team-account { margin-block-start: 0; }
+  .team-app .app-nav { padding-inline: max(1rem, calc((100% - 44rem) / 2)); }
+  .team-app .app-nav::before, .team-app .app-nav::after { display: none; }
+  .team-sign-in .app-header { grid-template-columns: 1fr; justify-items: center; }
+  .team-sign-in .workspace { display: grid; align-content: safe center; padding-block-end: 4rem; }
+  .team-preview {
+    display: grid;
+    width: min(100%, 58rem);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: clamp(1.5rem, 4vw, 4rem);
+  }
+  .team-preview .preview-title { grid-column: 1 / -1; margin-block: 0 1.5rem; }
+  .team-preview .card-stage { margin-block-start: 0; }
 }
 @media (pointer: coarse) {
   .app .small-button, .qr-dialog .small-button { min-height: 44px; }

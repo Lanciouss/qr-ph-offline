@@ -56,7 +56,7 @@ export function TeamGate({ App, Header, ThemeProvider }) {
 
   if (session) return <App team={{ user: session.user, call, signOut }} />;
   return <ThemeProvider>
-    <section className="app">
+    <section className="app team-app team-sign-in">
       <Header />
       <main className="workspace">
         <h1 className="panel-title">QR Ph Team</h1>
