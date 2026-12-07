@@ -82,6 +82,25 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 }
 .brand { display: block; object-fit: contain; }
 .app-header .brand { width: 66px; height: auto; }
+.team-account, .team-history-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem;
+}
+.team-account { max-width: 100%; margin-top: .5rem; overflow-wrap: anywhere; }
+.team-form { display: grid; gap: .65rem; }
+.team-form h2 { font: 400 1.35rem var(--heading-font); color: var(--champagne); }
+.team-form .message:not(:empty) { margin-top: 0; }
+.team-hint { color: var(--muted); }
+.team-select {
+  width: 100%; min-height: 2.75rem; padding-inline: .7rem;
+  border: 1px solid var(--line-emphasis); border-radius: .5rem;
+  background: var(--card-background); color: var(--ink); font: inherit;
+}
+.team-select:focus-visible { outline: 2px solid var(--champagne); outline-offset: 2px; }
+.team-recipient-form { margin-top: .65rem; }
+.team-history-row {
+  padding: .65rem .85rem; border: 1px solid var(--line);
+  border-radius: .75rem; background: var(--card-background); overflow-wrap: anywhere;
+}
 .panel-title {
   color: var(--champagne); font: 330 clamp(33px, 8vw, 49px)/1.03 var(--heading-font);
   letter-spacing: -.044em; outline: none; text-align: center;

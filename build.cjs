@@ -1,7 +1,9 @@
 const { createHash } = require("node:crypto");
-const { readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { buildSync } = require("esbuild");
+const team = process.argv.includes("--team");
+const live = team && process.env.QR_TEAM_MODE === "live";
 
 function read(path) {
   return readFileSync(join(__dirname, path), "utf8").replace(/\r\n?/g, "\n");
@@ -19,7 +21,10 @@ const result = buildSync({
   format: "iife",
   target: ["chrome120", "safari17"],
   loader: { ".woff2": "dataurl", ".svg": "dataurl" },
-  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  define: {
+    "process.env.NODE_ENV": JSON.stringify("production"),
+    __QR_TEAM_MODE__: JSON.stringify(team ? (live ? "live" : "demo") : ""),
+  },
   jsx: "automatic",
   bundle: true,
   minify: true,
@@ -71,7 +76,7 @@ const policy = [
   "style-src " + hash(styles),
   "font-src data:",
   "img-src blob: data:",
-  "connect-src 'none'",
+  "connect-src " + (live ? "'self'" : "'none'"),
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
@@ -79,9 +84,11 @@ const policy = [
 const values = {
   __CONTENT_POLICY__: policy,
   __SCRIPT__: script,
+  __TITLE__: team ? "QR Ph Team" : "QR Ph Offline",
 };
-const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__/g, key => values[key]);
-const destination = join(__dirname, "QR-Ph-Offline.html");
+const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__|__TITLE__/g, key => values[key]);
+if (team) mkdirSync(join(__dirname, "dist"), { recursive: true });
+const destination = join(__dirname, team ? "dist/index.html" : "QR-Ph-Offline.html");
 const temporary = destination + "." + process.pid + ".tmp";
 try {
   writeFileSync(temporary, html, "utf8");

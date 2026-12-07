@@ -19,6 +19,8 @@ On iPhone, open a served copy of the app in Safari. The [mobile instructions](do
 
 ## Develop locally
 
+For team sign-in, approved recipients, and shared history, see the [QR Ph Team guide](docs/team-panel.md).
+
 Use Node.js 22 or newer and npm.
 
 ```sh

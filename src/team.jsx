@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { decodeFile } from "./qr.js";
+import { paymentAmount } from "./team-payment.js";
+
+const demo = __QR_TEAM_MODE__ === "demo";
+
+async function callApi(action, body, token) {
+  const response = await fetch("/api/team", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify({ ...body, action }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error || "The team service is unavailable."), { status: response.status });
+  return result;
+}
+
+function demoWorkspace() {
+  try {
+    const saved = localStorage.getItem("qr-ph-team-demo");
+    if (saved) return JSON.parse(saved);
+  } catch {
+    // The demo can continue for this page visit when browser storage is unavailable.
+  }
+  return { recipients: [{ id: "sample-shop", name: "Sample Shop" }], history: [] };
+}
+
+export function TeamGate({ App, Header, ThemeProvider }) {
+  const [session, setSession] = useState(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const demoData = useRef(null);
+
+  function signOut() {
+    setSession(null);
+    setPassword("");
+  }
+
+  async function login(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setSession(await callApi("login", { email, password }));
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setPassword("");
+      setBusy(false);
+    }
+  }
+
+  async function call(action, body = {}) {
+    if (!demo) {
+      try {
+        return await callApi(action, body, session.token);
+      } catch (error) {
+        if (error.status === 401 || error.status === 403 && action === "recipients") {
+          signOut();
+          setError(error.message);
+        }
+        throw error;
+      }
+    }
+    const state = demoData.current ??= demoWorkspace();
+    if (action === "recipients") return [...state.recipients];
+    if (action === "history") return [...state.history];
+
+    let result;
+    if (action === "generate") {
+      const recipient = state.recipients.find(item => item.id === body.id);
+      if (!recipient) throw new Error("Select an approved recipient.");
+      const amount = paymentAmount(body.amount);
+      const id = crypto.randomUUID();
+      result = { name: recipient.name, amount, network: "Demo · Cannot be paid", payload: "https://example.invalid/qr-demo/" + id };
+      state.history = [{ id, name: recipient.name, amount, issuer: session.user.email, created_at: new Date().toISOString() },
+        ...state.history].slice(0, 100);
+    } else {
+      if (session.user.role !== "admin") throw new Error("Only an admin can change approved recipients.");
+      if (action === "approve") {
+        const name = body.name.trim();
+        if (!name) throw new Error("Enter a sample recipient name.");
+        result = state.recipients.find(item => item.name === name) ?? { id: crypto.randomUUID(), name };
+        if (!state.recipients.includes(result)) state.recipients.push(result);
+      }
+      if (action === "disable") state.recipients = state.recipients.filter(item => item.id !== body.id);
+    }
+    try {
+      localStorage.setItem("qr-ph-team-demo", JSON.stringify(state));
+    } catch {
+      // Keep the demo state in memory if browser storage is unavailable.
+    }
+    return result;
+  }
+
+  if (session) return <App team={{ user: session.user, call, signOut }} />;
+  return <ThemeProvider>
+    <section className="app">
+      <Header />
+      <main className="workspace">
+        <h1 className="panel-title">QR Ph Team</h1>
+        {demo ? <section className="payment-details team-form" aria-label="Demo access">
+          <h2>Try the admin panel</h2>
+          <p className="team-hint">Sample data only. Demo QRs cannot be paid.</p>
+          {["admin", "staff"].map(role => <Button key={role} className="small-button" label={"Enter as " + role}
+            onClick={() => setSession({ user: { role, email: "Demo " + role } })} />)}
+        </section> : <form className="payment-details team-form" onSubmit={login}>
+          <h2>Team sign-in</h2>
+          <TextInput label="Email" type="email" value={email} onChange={setEmail}
+            autoComplete="username" width="100%" isRequired />
+          <TextInput label="Password" type="password" value={password} onChange={setPassword}
+            autoComplete="current-password" width="100%" isRequired />
+          <Button className="small-button" label="Sign in" type="submit" isLoading={busy} />
+          {error && <p className="message error" role="alert">{error}</p>}
+        </form>}
+      </main>
+    </section>
+  </ThemeProvider>;
+}
+
+export function TeamControls({ team, onIssue }) {
+  const [recipients, setRecipients] = useState(null);
+  const [selected, setSelected] = useState("");
+  const [amount, setAmount] = useState("");
+  const [payload, setPayload] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    team.call("recipients").then(items => {
+      if (current) setRecipients(items);
+    }).catch(error => {
+      if (current) setError(error.message);
+    });
+    return () => { current = false; };
+  }, [team]);
+
+  async function run(task) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      await task();
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="payment-details team-form" aria-label="Team QR controls">
+    {demo && <p className="team-hint">Demo mode · QRs cannot be paid</p>}
+    <form className="team-form" onSubmit={event => {
+      event.preventDefault();
+      run(async () => {
+        onIssue(await team.call("generate", { id: selected, amount }));
+        setStatus("QR generated.");
+      });
+    }}>
+      <label className="team-form">Approved recipient
+        <select id="team-recipient" className="team-select" value={selected} onChange={event => setSelected(event.target.value)}
+          required disabled={busy || !recipients?.length}>
+          <option value="">{recipients === null ? "Loading recipients…" : recipients.length ? "Choose a recipient" : "No approved recipients"}</option>
+          {recipients?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <TextInput label="QR amount (PHP)" value={amount} onChange={setAmount} inputMode="decimal"
+        placeholder="Open amount" width="100%" maxLength={13} />
+      <Button label="Generate QR" className="small-button" type="submit" isDisabled={!selected} isLoading={busy} />
+    </form>
+    {team.user.role === "admin" && <details className="qr-options">
+      <summary>Manage recipients</summary>
+      <form className="team-form team-recipient-form" onSubmit={event => {
+        event.preventDefault();
+        run(async () => {
+          const recipient = await team.call("approve", demo ? { name } : { payload });
+          setRecipients(items => [...(items ?? []).filter(item => item.id !== recipient.id), recipient]);
+          setSelected(recipient.id);
+          setName("");
+          setPayload("");
+          setStatus("Recipient approved.");
+        });
+      }}>
+        {demo ? <TextInput label="Sample recipient name" value={name} onChange={setName} width="100%" maxLength={60} /> :
+          <>
+            <label className="team-form">Upload receiving QR
+              <input type="file" accept="image/*" disabled={busy} onChange={event => {
+                const file = event.target.files[0];
+                event.target.value = "";
+                if (file) run(async () => setPayload((await decodeFile(file)).data));
+              }} />
+            </label>
+            <TextArea label="Receiving QR payload" value={payload} onChange={setPayload}
+              rows={3} width="100%" maxLength={4096} hasAutoCorrect={false} />
+          </>}
+        <Button label="Approve recipient" className="small-button" type="submit" isDisabled={busy || !(demo ? name.trim() : payload.trim())} />
+      </form>
+      {recipients?.length > 0 && <ul className="history-list" aria-label="Approved recipients">
+        {recipients.map(item => <li key={item.id} className="team-history-row">
+          <strong>{item.name}</strong>
+          <Button label={"Disable " + item.name} className="small-button" isDisabled={busy} onClick={() => run(async () => {
+            await team.call("disable", { id: item.id });
+            setRecipients(items => items.filter(recipient => recipient.id !== item.id));
+            if (selected === item.id) setSelected("");
+            setStatus("Recipient disabled for future generation.");
+          })}>Disable</Button>
+        </li>)}
+      </ul>}
+    </details>}
+    <p className="message" role="status">{status}</p>
+    <p className="message error" role="alert">{error}</p>
+  </section>;
+}
+
+export function TeamHistory({ team, formatAmount, historyDate }) {
+  const [entries, setEntries] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    team.call("history").then(result => {
+      if (current) setEntries(result);
+    }).catch(error => {
+      if (current) setError(error.message);
+    });
+    return () => { current = false; };
+  }, [team]);
+  return <>
+    <p className="message">{demo ? "Demo history in this browser" : "Last 100 QRs generated by the team"}</p>
+    {entries?.length > 0 && <ul className="history-list" aria-label="Generated team QRs">
+      {entries.map(entry => <li className="team-history-row" key={entry.id}>
+        <section className="history-detail" aria-label="Generation details">
+          <strong>{entry.name}</strong>
+          <time dateTime={entry.created_at}>{historyDate.format(new Date(entry.created_at))}</time>
+          <small>{entry.issuer}</small>
+        </section>
+        <strong className="history-amount">{formatAmount(entry.amount)}</strong>
+      </li>)}
+    </ul>}
+    <p className="message" role="status">{error ? "" : entries === null ? "Loading…" : entries.length === 0 ? "No team QRs yet" : ""}</p>
+    <p className="message error" role="alert">{error}</p>
+  </>;
+}

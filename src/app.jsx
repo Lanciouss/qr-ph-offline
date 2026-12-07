@@ -11,6 +11,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } from "./history.js";
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, prepareQr } from "./qr.js";
+import { TeamControls, TeamGate, TeamHistory } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
 import "./styles.css";
 
@@ -84,10 +85,18 @@ function keepDialogFocus(event) {
   }
 }
 
-function AppHeader() {
+function AppHeader({ team }) {
   return <header className="app-header">
     <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />
+    {team && <section className="team-account" aria-label="Signed-in account">
+      <small>{team.user.email} · {team.user.role}</small>
+      <Button label="Sign out" className="small-button" onClick={team.signOut} />
+    </section>}
   </header>;
+}
+
+function PaymentTheme({ children }) {
+  return <Theme theme={neutralTheme} mode="dark">{children}</Theme>;
 }
 
 function LaunchIntro() {
@@ -235,7 +244,7 @@ function LargeQr({ payment, isOpen, onOpenChange, colors }) {
   );
 }
 
-function App() {
+function App({ team }) {
   const [qrPalette, setQrPalette] = useState("Gold");
   const [activePanel, setActivePanel] = useState("preview");
   const [curtainsOpen, setCurtainsOpen] = useState(false);
@@ -256,6 +265,7 @@ function App() {
   const [historyError, setHistoryError] = useState("");
   const [historyLimit, setHistoryLimit] = useState(25);
   const [historyEntry, setHistoryEntry] = useState(null);
+  const [teamPayment, setTeamPayment] = useState(null);
 
   const curtainStage = useRef(null);
   const workspace = useRef(null);
@@ -272,6 +282,7 @@ function App() {
   const { amount: amountInputValue, name, reference } = fields;
   const labelsOnCardOnly = cardOnly && !source?.manual;
   const request = useMemo(() => {
+    if (team) return teamPayment ?? {};
     let amount;
     try {
       amount = normalizeAmount(amountInputValue);
@@ -287,13 +298,13 @@ function App() {
     } catch (error) {
       return { amount, error: error instanceof Error ? error.message : "This QR is too large to include a set amount." };
     }
-  }, [source, amountInputValue, name, reference, keepInitiation, labelsOnCardOnly]);
+  }, [team, teamPayment, source, amountInputValue, name, reference, keepInitiation, labelsOnCardOnly]);
   const cardReference = (reference ?? "").trim();
-  const cardName = name.trim() || "QR Ph payment";
+  const cardName = teamPayment?.name ?? (name.trim() || "QR Ph payment");
   const payment = request.matrix ? {
     matrix: request.matrix,
     name: cardName,
-    network: source.network,
+    network: teamPayment?.network ?? source.network,
     amount: formatAmount(request.amount),
     hasAmount: !!request.amount,
     reference: cardReference ? "Reference " + cardReference : "",
@@ -306,13 +317,14 @@ function App() {
   }), [historyEntry]);
 
   useEffect(() => {
+    if (team) return;
     listHistory().then(entries => {
       setHistoryEntries(entries.sort((first, second) => second.savedAt - first.savedAt));
     }).catch(() => {
       setHistoryEntries([]);
       setHistoryError("Could not load saved QRs.");
     });
-  }, []);
+  }, [team]);
 
   const flushHistory = useCallback(() => {
     const draft = pendingHistory.current;
@@ -334,7 +346,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!request.matrix) return;
+    if (team || !request.matrix) return;
     const timer = window.setTimeout(flushHistory, 700);
     pendingHistory.current = {
       timer, matrix: request.matrix, payload: request.payload, amount: request.amount, name: cardName, palette: qrPalette,
@@ -343,7 +355,7 @@ function App() {
       window.clearTimeout(timer);
       if (pendingHistory.current?.timer === timer) pendingHistory.current = null;
     };
-  }, [cardName, flushHistory, qrPalette, request]);
+  }, [cardName, flushHistory, qrPalette, request, team]);
 
   useEffect(() => {
     function saveWhenHidden() {
@@ -431,6 +443,7 @@ function App() {
   }, [changeImportOpen, clearExportStatus, flushHistory]);
 
   useEffect(() => {
+    if (team) return;
     function pasteImage(event) {
       if (activePanel !== "preview" || largeQrOpen) return;
       const image = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith("image/"));
@@ -441,7 +454,7 @@ function App() {
     }
     document.addEventListener("paste", pasteImage);
     return () => document.removeEventListener("paste", pasteImage);
-  }, [activePanel, changeImportOpen, importOpen, importPayment, largeQrOpen]);
+  }, [activePanel, changeImportOpen, importOpen, importPayment, largeQrOpen, team]);
 
   useEffect(() => {
     if (rawOpen) rawInput.current?.focus();
@@ -498,12 +511,20 @@ function App() {
     }
   }
 
+  function showTeamPayment(result) {
+    const matrix = prepareQr(result.payload);
+    clearExportStatus();
+    setTeamPayment({ ...result, matrix });
+    setCurtainsOpen(true);
+    curtainStage.current.scrollIntoView({ block: "center" });
+  }
+
   return (
-    <Theme theme={neutralTheme} mode="dark">
+    <PaymentTheme>
       <div className="app">
-        <AppHeader />
+        <AppHeader team={team} />
         <main className="workspace" ref={workspace}>
-          <h1 className="visually-hidden">QR Ph Offline</h1>
+          <h1 className="visually-hidden">{team ? "QR Ph Team" : "QR Ph Offline"}</h1>
           <section className="panel" id="preview-panel" aria-labelledby="preview-heading" hidden={activePanel !== "preview"}>
             <h2 className="panel-title preview-title" id="preview-heading" tabIndex={-1}>Payment Card</h2>
             <div className="card-stage">
@@ -517,10 +538,11 @@ function App() {
                       <div className="stand-body">
                         {payment ? (
                           <div id="payment-card" className="payment-card">
+                            {team ? <p id="preview-recipient">{payment.name}</p> :
                             <Button className="edit-card-name" variant="ghost" label={payment.name + " Edit card name"}
                               onClick={() => document.getElementById("card-name")?.focus()} endContent={<Icon name="edit" />}>
                               <span id="preview-recipient">{payment.name}</span>
-                            </Button>
+                            </Button>}
                             <strong id="preview-amount" className="card-amount">{payment.amount}</strong>
                             <div className="qr-reveal" key={request.payload}>
                               <QrImage matrix={payment.matrix} id="qr" label="Payment QR code" size={800} colors={qrColors} />
@@ -538,8 +560,10 @@ function App() {
                             {source && <p>QR preview unavailable</p>}
                           </div>
                         )}
-                        <button type="button" className="import-trigger" ref={importTrigger} aria-haspopup="dialog"
-                          onClick={() => changeImportOpen(true)}>Import QR</button>
+                        {team ? <button type="button" className="import-trigger"
+                          onClick={() => document.getElementById("team-recipient")?.focus()}>Choose recipient</button> :
+                          <button type="button" className="import-trigger" ref={importTrigger} aria-haspopup="dialog"
+                            onClick={() => changeImportOpen(true)}>Import QR</button>}
                       </div>
                     </div>
                     <div className="curtain curtain-left" aria-hidden="true" />
@@ -547,7 +571,7 @@ function App() {
                   </div>
                 </div>
               </div>
-              {source && <div className="preview-actions">
+              {(source || teamPayment) && <div className="preview-actions">
                 <Button id="curtain-toggle" className="small-button curtain-toggle" label={curtainsOpen ? "Close" : "Open"}
                   aria-controls="curtain-stage" aria-expanded={curtainsOpen} onClick={() => setCurtainsOpen(open => !open)} />
                 <Button id="show-qr" className="display-button" label="Display large QR" isDisabled={!payment || !curtainsOpen}
@@ -555,10 +579,11 @@ function App() {
                   <span className="display-button-content"><Icon name="scan" />Display</span>
                 </Button>
               </div>}
-              {payment?.hasAmount && <p id="verified" className="verification" role="status">
+              {payment?.hasAmount && __QR_TEAM_MODE__ !== "demo" && <p id="verified" className="verification" role="status">
                 <Icon name="check" /> Amount in QR
               </p>}
             </div>
+            {team && <TeamControls team={team} onIssue={showTeamPayment} />}
             <p className="visually-hidden" role="status">{importAnnouncement}</p>
             {source && (
               <section className="payment-details" aria-labelledby="payment-details-heading">
@@ -624,7 +649,7 @@ function App() {
                     <Icon name="card" /><span>Download card</span><Icon name="download" />
                   </span>
                 </Button>
-                {!source && <Button className="small-button" label="Go to Payment Card"
+                {!source && !teamPayment && <Button className="small-button" label="Go to Payment Card"
                   onClick={() => navigate("preview")} />}
                 {!payment && source && <Button className="small-button" label="Review payment details"
                   onClick={() => navigate("preview")} />}
@@ -635,6 +660,7 @@ function App() {
 
           <section className="panel history" id="history-panel" aria-labelledby="history-heading" hidden={activePanel !== "history"}>
             <h2 className="panel-title" id="history-heading" tabIndex={-1}>QR History</h2>
+            {team ? (activePanel === "history" && <TeamHistory team={team} formatAmount={formatAmount} historyDate={historyDate} />) : <>
             <p className="message">Generated QRs on this device</p>
             {historyEntries?.length > 0 && <ul className="history-list" aria-label="Saved payment QRs">
               {historyEntries.slice(0, historyLimit).map(entry => (
@@ -648,6 +674,7 @@ function App() {
             <p className="message error" role="alert">{historyError}</p>
             {historyEntries?.length > historyLimit && <Button className="small-button" label="Load more"
               onClick={() => setHistoryLimit(value => value + 25)} />}
+            </>}
           </section>
 
         </main>
@@ -721,10 +748,12 @@ function App() {
         </Dialog>
         <LargeQr payment={savedPayment || payment} isOpen={largeQrOpen}
           colors={historyEntry ? paletteColors[historyEntry.palette] : qrColors} onOpenChange={setLargeQrOpen} />
-        <LaunchIntro />
+        {!team && <LaunchIntro />}
       </div>
-    </Theme>
+    </PaymentTheme>
   );
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(__QR_TEAM_MODE__
+  ? <TeamGate App={App} Header={AppHeader} ThemeProvider={PaymentTheme} />
+  : <App />);
