@@ -2,9 +2,9 @@ const { readFile } = require("node:fs/promises");
 const { createServer } = require("node:http");
 const { join } = require("node:path");
 
-const [address, port, mode] = process.argv.slice(2);
-const filename = mode === "--team" ? "index.html" : "QR-Ph-Offline.html";
-const page = join(__dirname, ...(mode === "--team" ? ["dist", filename] : [filename]));
+const [address, port] = process.argv.slice(2);
+const filename = "QR-Ph-Offline.html";
+const page = join(__dirname, filename);
 
 if (!address || !port) {
   throw new Error("Usage: node serve.cjs <bind address> <port>");

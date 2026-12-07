@@ -1,6 +1,6 @@
 create table public.team_members (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  role text not null check (role in ('admin', 'staff'))
+  role text not null check (role = 'admin')
 );
 
 create table public.team_recipients (

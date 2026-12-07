@@ -13,7 +13,6 @@ class RequestError extends Error {
 }
 
 export async function teamRequest(action, body, token, env = process.env) {
-  if (env.QR_TEAM_MODE !== "live") throw new RequestError(404, "Team sign-in is disabled in this demo.");
   const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: publicKey, SUPABASE_SECRET_KEY: secretKey } = env;
   if (!url || !publicKey || !secretKey) throw new RequestError(503, "The team database is not configured.");
 
@@ -39,10 +38,10 @@ export async function teamRequest(action, body, token, env = process.env) {
     return response.status === 204 ? null : response.json();
   }
 
-  async function member(profile) {
+  async function admin(profile) {
     const [record] = await supabase("/rest/v1/team_members?select=role&user_id=eq." + profile.id);
-    if (!record) throw new RequestError(403, "This account is not on the QR team.");
-    return { role: record.role, email: profile.email };
+    if (record?.role !== "admin") throw new RequestError(403, "This account does not have QR admin access.");
+    return { email: profile.email };
   }
 
   if (action === "login") {
@@ -53,12 +52,12 @@ export async function teamRequest(action, body, token, env = process.env) {
     const result = await supabase("/auth/v1/token?grant_type=password", {
       key: publicKey, data: { email: body.email.trim(), password: body.password },
     });
-    return { user: await member(result.user), token: result.access_token };
+    return { user: await admin(result.user), token: result.access_token };
   }
 
   if (!token) throw new RequestError(401, "Sign in to use the team panel.");
   const profile = await supabase("/auth/v1/user", { key: publicKey, bearer: token });
-  const user = await member(profile);
+  const user = await admin(profile);
   if (action === "recipients") {
     return supabase("/rest/v1/team_recipients?select=" + fields + "&active=eq.true&order=name.asc");
   }
@@ -82,7 +81,6 @@ export async function teamRequest(action, body, token, env = process.env) {
     return { ...payment, name: recipient.name, amount };
   }
   if (action !== "approve" && action !== "disable") throw new RequestError(400, "Unknown team action.");
-  if (user.role !== "admin") throw new RequestError(403, "Only an admin can change approved recipients.");
   if (action === "disable") {
     if (typeof body.id !== "string" || !uuid.test(body.id)) throw new RequestError(400, "Select a recipient.");
     await supabase("/rest/v1/team_recipients?id=eq." + body.id, { method: "PATCH", data: { active: false } });

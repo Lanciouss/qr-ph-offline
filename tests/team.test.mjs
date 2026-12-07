@@ -11,19 +11,22 @@ const recipient = {
   payload: fixtures["merchant-qr"],
 };
 const env = {
-  QR_TEAM_MODE: "live",
   SUPABASE_URL: "https://team.example.invalid",
   SUPABASE_PUBLISHABLE_KEY: "publishable",
   SUPABASE_SECRET_KEY: "secret",
 };
 
-test("team actions require membership and enforce recipient approvals", async ({ mock }) => {
+test("sign-in and every team action require admin membership", async ({ mock }) => {
   let role = "staff";
   let active = true;
   const history = [];
   mock.method(globalThis, "fetch", async (url, options) => {
     const body = options.body && JSON.parse(options.body);
-    const profile = { id: "12345678-9012-1234-1234-123456789034", email: "staff@example.invalid" };
+    const profile = { id: "12345678-9012-1234-1234-123456789034", email: "admin@example.invalid" };
+    if (url.pathname === "/auth/v1/token") {
+      assert.equal(options.headers.apikey, "publishable");
+      return Response.json({ user: profile, access_token: "signed-in" });
+    }
     if (url.pathname === "/auth/v1/user") {
       assert.equal(options.headers.Authorization, "Bearer signed-in");
       return Response.json(profile);
@@ -46,9 +49,16 @@ test("team actions require membership and enforce recipient approvals", async ({
     }
   });
 
-  await assert.rejects(teamRequest("history", {}, null, {}), { status: 404 });
+  const credentials = { email: "admin@example.invalid", password: "test-password" };
+  await assert.rejects(teamRequest("history", {}, null, {}), { status: 503 });
   await assert.rejects(teamRequest("history", {}, null, env), { status: 401 });
-  await assert.rejects(teamRequest("approve", { payload: recipient.payload }, "signed-in", env), { status: 403 });
+  await assert.rejects(teamRequest("login", credentials, null, env), { status: 403 });
+  for (const action of ["recipients", "history", "generate", "approve", "disable"]) {
+    await assert.rejects(teamRequest(action, {}, "signed-in", env), { status: 403 });
+  }
+  role = "admin";
+  const session = await teamRequest("login", credentials, null, env);
+  assert.equal(session.token, "signed-in");
   await assert.rejects(teamRequest("generate", { id: recipient.id, amount: "1.234" }, "signed-in", env), { status: 400 });
   const result = await teamRequest("generate", {
     id: recipient.id, amount: "75.5", payload: fixtures["manual-bank"],
@@ -59,10 +69,9 @@ test("team actions require membership and enforce recipient approvals", async ({
   assert.equal(issued.fields.get("59"), original.fields.get("59"));
   assert.equal(issued.fields.get("54"), "75.50");
   assert.equal(history[0].amount, "75.50");
-  assert.equal(history[0].issuer, "staff@example.invalid");
+  assert.equal(history[0].issuer, credentials.email);
   assert.equal("payload" in history[0], false);
 
-  role = "admin";
   await teamRequest("disable", { id: recipient.id }, "signed-in", env);
   await assert.rejects(teamRequest("generate", { id: recipient.id, amount: "" }, "signed-in", env), { status: 404 });
   assert.equal(history.length, 1);

@@ -89,7 +89,6 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 .team-form { display: grid; gap: .65rem; }
 .team-form h2 { font: 400 1.35rem var(--heading-font); color: var(--champagne); }
 .team-form .message:not(:empty) { margin-top: 0; }
-.team-hint { color: var(--muted); }
 .team-select {
   width: 100%; min-height: 2.75rem; padding-inline: .7rem;
   border: 1px solid var(--line-emphasis); border-radius: .5rem;

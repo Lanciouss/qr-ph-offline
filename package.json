@@ -7,7 +7,6 @@
     "build": "node build.cjs",
     "build:team": "node build.cjs --team",
     "start": "node serve.cjs 127.0.0.1 8080",
-    "start:team": "node serve.cjs 127.0.0.1 8081 --team",
     "test": "node --test"
   },
   "dependencies": {

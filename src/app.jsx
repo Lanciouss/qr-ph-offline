@@ -89,7 +89,7 @@ function AppHeader({ team }) {
   return <header className="app-header">
     <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />
     {team && <section className="team-account" aria-label="Signed-in account">
-      <small>{team.user.email} · {team.user.role}</small>
+      <small>{team.user.email} · Admin</small>
       <Button label="Sign out" className="small-button" onClick={team.signOut} />
     </section>}
   </header>;
@@ -579,7 +579,7 @@ function App({ team }) {
                   <span className="display-button-content"><Icon name="scan" />Display</span>
                 </Button>
               </div>}
-              {payment?.hasAmount && __QR_TEAM_MODE__ !== "demo" && <p id="verified" className="verification" role="status">
+              {payment?.hasAmount && <p id="verified" className="verification" role="status">
                 <Icon name="check" /> Amount in QR
               </p>}
             </div>
@@ -754,6 +754,6 @@ function App({ team }) {
   );
 }
 
-createRoot(document.getElementById("root")).render(__QR_TEAM_MODE__
+createRoot(document.getElementById("root")).render(__QR_TEAM__
   ? <TeamGate App={App} Header={AppHeader} ThemeProvider={PaymentTheme} />
   : <App />);

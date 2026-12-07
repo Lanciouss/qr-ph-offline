@@ -3,7 +3,6 @@ const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("
 const { join } = require("node:path");
 const { buildSync } = require("esbuild");
 const team = process.argv.includes("--team");
-const live = team && process.env.QR_TEAM_MODE === "live";
 
 function read(path) {
   return readFileSync(join(__dirname, path), "utf8").replace(/\r\n?/g, "\n");
@@ -23,7 +22,7 @@ const result = buildSync({
   loader: { ".woff2": "dataurl", ".svg": "dataurl" },
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
-    __QR_TEAM_MODE__: JSON.stringify(team ? (live ? "live" : "demo") : ""),
+    __QR_TEAM__: JSON.stringify(team),
   },
   jsx: "automatic",
   bundle: true,
@@ -76,7 +75,7 @@ const policy = [
   "style-src " + hash(styles),
   "font-src data:",
   "img-src blob: data:",
-  "connect-src " + (live ? "'self'" : "'none'"),
+  "connect-src " + (team ? "'self'" : "'none'"),
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
